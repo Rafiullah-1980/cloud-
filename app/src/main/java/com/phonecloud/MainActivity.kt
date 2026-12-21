@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         setContentView(sv)
 
         val title = TextView(this)
-        title.text = "Phone Cloud"
+        title.text = "Phone Cloud 2.1"
         title.textSize = 26f
         root.addView(title)
 
@@ -127,6 +127,11 @@ class MainActivity : Activity() {
         hubInfo.setTextIsSelectable(true)
         hubInfo.setPadding(0, dp(12), 0, dp(8))
         hubBox.addView(hubInfo)
+        val cbHub = CheckBox(this)
+        cbHub.text = "Hub also runs tasks (this phone works too; restart the hub to apply)"
+        cbHub.isChecked = prefs.getBoolean("hub_works", false)
+        cbHub.setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("hub_works", on).apply() }
+        hubBox.addView(cbHub)
         hubBtn = btn("Start hub") { toggleHub() }
         hubBox.addView(hubBtn)
         hubBox.addView(btn("Send test job (numbers, auto-split)") {

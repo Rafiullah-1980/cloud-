@@ -93,6 +93,7 @@ class HubServer(
         val head = "HTTP/1.1 ${r.code} ${reason(r.code)}\r\n" +
             "Content-Type: ${r.type}\r\n" +
             "Content-Length: ${r.body.size}\r\n" +
+            "Cache-Control: no-store\r\n" +
             "Connection: close\r\n\r\n"
         val out = sock.getOutputStream()
         out.write(head.toByteArray(Charsets.ISO_8859_1))
@@ -182,7 +183,7 @@ class HubServer(
         if (path == "/ping") {
             val o = JSONObject()
             o.put("app", "phonecloud")
-            o.put("version", 2)
+            o.put("version", "2.1")
             return json(o)
         }
         val tok = h["x-token"] ?: q["token"]
@@ -367,7 +368,7 @@ class HubServer(
 
     companion object {
         private const val DASH = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone Cloud</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone Cloud 2.1</title>
 <style>
 body{font-family:sans-serif;margin:12px;background:#f4f6f8;color:#222}
 h1{font-size:20px;margin:0 0 6px}
@@ -376,23 +377,25 @@ table{width:100%;border-collapse:collapse;font-size:12px}
 td,th{text-align:left;padding:4px;border-bottom:1px solid #eee;white-space:nowrap}
 .bar{background:#e3e7ea;border-radius:4px;height:12px;min-width:90px}
 .fill{background:#2e7d32;height:12px;border-radius:4px}
-button{margin:1px;padding:3px 8px}
-textarea{width:100%;height:110px;font-family:monospace;font-size:12px;box-sizing:border-box}
+button{margin:2px;padding:6px 10px;font-size:13px}
+select{padding:5px;font-size:13px;margin:2px}
+textarea{width:100%;height:120px;font-family:monospace;font-size:12px;box-sizing:border-box}
 pre{white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0 0 0}
-.off{color:#999}.bad{color:#c62828}.ok{color:#2e7d32}
 </style></head><body>
-<h1>Phone Cloud</h1>
+<h1>Phone Cloud 2.1</h1>
 <div class="card" id="c">Loading...</div>
 <div class="card"><b>Workers</b><table id="w"></table></div>
 <div class="card"><b>Jobs</b><table id="j"></table></div>
-<div class="card"><b>Send work</b><br>
-<select id="kind"><option value="jobs">Job (hub cuts it into pieces)</option><option value="tasks">Single task</option></select>
-<button id="ex1">sum example</button><button id="ex2">JavaScript example</button><br>
+<div class="card" id="sendcard"><b>Send work</b><br>
+Type: <select id="kind"><option value="jobs">Job (hub cuts it into pieces)</option><option value="tasks">Single task</option></select>
+Run on: <select id="runon"><option value="">Any phone</option></select><br>
+Examples: <button id="ex1">Sum job</button><button id="ex2">JavaScript job</button><button id="ex3">JavaScript task</button><button id="ex4">Sleep task</button><br>
 <textarea id="body"></textarea><br>
 <button id="send">Send</button><button id="clear">Clear finished</button>
 <pre id="out"></pre></div>
 <div class="card"><b>Recent tasks</b><table id="t"></table></div>
 <script>
+window.onerror=function(m){document.getElementById('c').textContent='Page error: '+m};
 var tok=new URLSearchParams(location.search).get('token')||'';
 function api(m,p,b){
   var u=p+(p.indexOf('?')>=0?'&':'?')+'token='+encodeURIComponent(tok);
@@ -412,34 +415,50 @@ function row(tb,cells,head){
 function btn(label,fn){var b=el('button',label);b.onclick=fn;return b}
 function show(t){var o=document.getElementById('out');try{o.textContent=JSON.stringify(JSON.parse(t),null,1)}catch(e){o.textContent=t}}
 function bar(p){var b=el('div',null,'bar');var f=el('div',null,'fill');f.style.width=Math.max(0,Math.min(100,p))+'%';b.appendChild(f);return b}
+function fillRunOn(workers){
+  var sel=document.getElementById('runon');var cur=sel.value;
+  sel.innerHTML='';
+  var o0=el('option','Any phone');o0.value='';sel.appendChild(o0);
+  workers.forEach(function(x){var o=el('option',x.name+(x.state==='offline'?' (offline)':''));o.value=x.name;sel.appendChild(o)});
+  sel.value=cur;
+}
 function load(){
   api('GET','/status').then(function(t){
     var s=JSON.parse(t);
     document.getElementById('c').textContent='Pending '+s.counts.pending+'  |  Running '+s.counts.running+'  |  Done '+s.counts.done+'  |  Failed '+s.counts.failed;
+    fillRunOn(s.workers);
     var w=document.getElementById('w');w.innerHTML='';
-    row(w,['Worker','State','Speed','Cores','Free RAM','Battery','Task','Done','Seen',''],1);
+    row(w,['Worker','State','Speed','Cores','Free RAM','Battery','Task','Done','Seen','Actions'],1);
     s.workers.forEach(function(x){
       var bat=x.battery<0?'?':(x.battery+'%'+(x.charging?' +':''));
-      var act=x.paused?btn('Resume',function(){api('POST','/workers/'+encodeURIComponent(x.name)+'/resume').then(load)}):btn('Pause',function(){api('POST','/workers/'+encodeURIComponent(x.name)+'/pause').then(load)});
-      row(w,[x.name,x.state,x.speed,x.cores,x.ram_free_mb+' MB',bat,x.current||'',x.done,x.seconds_ago+'s',act]);
+      var acts=document.createElement('span');
+      if(x.paused){acts.appendChild(btn('Resume',function(){api('POST','/workers/'+encodeURIComponent(x.name)+'/resume','').then(load)}))}
+      else{acts.appendChild(btn('Pause',function(){api('POST','/workers/'+encodeURIComponent(x.name)+'/pause','').then(load)}))}
+      acts.appendChild(btn('Send work here',function(){
+        document.getElementById('runon').value=x.name;
+        document.getElementById('sendcard').scrollIntoView();
+      }));
+      row(w,[x.name,x.state,x.speed,x.cores,x.ram_free_mb+' MB',bat,x.current||'',x.done,x.seconds_ago+'s',acts]);
     });
     var j=document.getElementById('j');j.innerHTML='';
-    row(j,['Job','Type','Status','Progress','Tasks','Time',''],1);
+    row(j,['Job','Type','Status','Progress','Tasks','Time','Actions'],1);
     s.jobs.forEach(function(x){
       var tc=x.tasks;var tt=tc.done+'/'+(tc.done+tc.running+tc.pending+tc.failed);
       var acts=document.createElement('span');
       acts.appendChild(btn('Open',function(){api('GET','/jobs/'+x.job).then(show)}));
-      if(x.status==='running')acts.appendChild(btn('Cancel',function(){api('POST','/jobs/'+x.job+'/cancel').then(load)}));
+      if(x.status==='running')acts.appendChild(btn('Cancel',function(){api('POST','/jobs/'+x.job+'/cancel','').then(load)}));
       row(j,[x.job,x.type,x.status,bar(x.percent),x.percent+'%  ('+tt+')',x.seconds+'s',acts]);
     });
-    var t=document.getElementById('t');t.innerHTML='';
-    row(t,['ID','Type','Status','Worker','Tries','Time','Result / error'],1);
+    var t2=document.getElementById('t');t2.innerHTML='';
+    row(t2,['ID','Type','Status','Worker','Tries','Time','Result / error',''],1);
     s.tasks.forEach(function(x){
       var r=x.error?String(x.error):(x.result?JSON.stringify(x.result):'');
       if(r.length>90)r=r.substring(0,90)+'...';
-      row(t,[x.id,x.type,x.status,x.worker||'',x.attempts,x.ms?x.ms+' ms':'',r]);
+      var a2=document.createElement('span');
+      if(x.status==='pending'||x.status==='running')a2.appendChild(btn('Cancel',function(){api('POST','/tasks/'+x.id+'/cancel','').then(load)}));
+      row(t2,[x.id,x.type,x.status,x.worker||'',x.attempts,x.ms?x.ms+' ms':'',r,a2]);
     });
-  }).catch(function(){});
+  }).catch(function(e){document.getElementById('c').textContent='Cannot read status: '+e});
 }
 document.getElementById('ex1').onclick=function(){
   document.getElementById('kind').value='jobs';
@@ -450,8 +469,20 @@ document.getElementById('ex2').onclick=function(){
   document.getElementById('kind').value='jobs';
   document.getElementById('body').value=JSON.stringify({type:'js_map',code:'function run(x){var s=0;for(var i=0;i<20000;i++){s+=Math.sqrt(x+i)}return Math.round(s)}',items:items});
 };
+document.getElementById('ex3').onclick=function(){
+  document.getElementById('kind').value='tasks';
+  document.getElementById('body').value=JSON.stringify({type:'js',code:'function run(x){return x*2}',input:21},null,1);
+};
+document.getElementById('ex4').onclick=function(){
+  document.getElementById('kind').value='tasks';
+  document.getElementById('body').value=JSON.stringify({type:'sleep',ms:5000},null,1);
+};
 document.getElementById('send').onclick=function(){
-  api('POST','/'+document.getElementById('kind').value,document.getElementById('body').value).then(function(t){show(t);load()});
+  var o;
+  try{o=JSON.parse(document.getElementById('body').value)}catch(e){show('The box does not hold valid JSON: '+e);return}
+  var only=document.getElementById('runon').value;
+  if(only)o.only=only;
+  api('POST','/'+document.getElementById('kind').value,JSON.stringify(o)).then(function(t){show(t);load()});
 };
 document.getElementById('clear').onclick=function(){api('POST','/clear','').then(load)};
 load();setInterval(load,2000);

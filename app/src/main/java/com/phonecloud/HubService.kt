@@ -12,6 +12,7 @@ class HubService : Service() {
     private var server: HubServer? = null
     private var disc: Discovery? = null
     private var wl: PowerManager.WakeLock? = null
+    private var selfWorker: WorkerClient? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -32,6 +33,12 @@ class HubService : Service() {
                 val d = Discovery(this)
                 d.register(8000, "PhoneCloud-" + Build.MODEL.replace(" ", "_"))
                 disc = d
+                if (Core.prefs(this).getBoolean("hub_works", false)) {
+                    val c = WorkerClient(this, { "http://127.0.0.1:8000" }, token, Core.deviceName(this) + "-hub") {}
+                    c.start()
+                    selfWorker = c
+                    Core.log("Hub also works as a worker")
+                }
             } catch (e: Exception) {
                 Core.log("Hub failed to start: ${e.message}")
                 stopSelf()
@@ -41,6 +48,8 @@ class HubService : Service() {
     }
 
     override fun onDestroy() {
+        selfWorker?.stop()
+        selfWorker = null
         server?.stop()
         server = null
         disc?.unregister()

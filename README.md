@@ -1,4 +1,4 @@
-# Phone Cloud v2
+# Phone Cloud v2.1
 
 One Android app, two modes. Install it on every phone.
 
@@ -12,8 +12,9 @@ One Android app, two modes. Install it on every phone.
 3. Worker phones: choose Worker, same token, "Find hub automatically" or "Use WiFi gateway", then Start worker.
 4. On the hub tap "Send test job" and watch the dashboard: `http://HUB-IP:8000/?token=YOUR-TOKEN`.
 
-The dashboard shows every worker (state, speed, free RAM, battery, current task), every job with a progress bar,
-recent tasks, and lets you pause a worker, cancel a job, and send new work.
+The dashboard shows every worker (state, speed, free RAM, battery, current task), every job with a progress bar and
+recent tasks. Buttons: Pause/Resume and Send work here (per worker), Open/Cancel (per job), Cancel (per task), and a
+Send work box with a Run on drop-down and examples. To check the version open `http://HUB-IP:8000/ping?token=T`: it must say 2.1.
 
 ## What is automatic in v2
 
@@ -31,6 +32,8 @@ recent tasks, and lets you pause a worker, cancel a job, and send new work.
 | Retries | A failed task is retried up to 3 times, preferably on another phone. A phone that fails 3 tasks in a row rests for 60 s. |
 | Priorities, cancel, pause | Higher `priority` first. Cancel any task or job. Pause or resume a worker from the dashboard. |
 | Cleanup | Finished data older than 24 h is removed automatically. |
+| Run on one phone | Add `"only":"WORKER-NAME"` (or a list, `"only":["A","B"]`) to any task or job. In the dashboard use the **Run on** drop-down or the **Send work here** button on a worker row. |
+| Hub also works | Tick "Hub also runs tasks" on the hub screen and restart the hub: the hub phone then computes tasks like any worker. |
 
 ## Job types (the hub splits these by itself)
 

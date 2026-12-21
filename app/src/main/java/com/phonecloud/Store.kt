@@ -373,9 +373,20 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
         if (type.startsWith("js") && !p.has("timeout_s")) p.put("timeout_s", 120)
         return insertTask(
             null, type, p, "pending", p.optInt("priority", 0), p.optDouble("weight", 1.0), needs,
-            p.optLong("mem_mb", 0L), p.optString("only", ""), p.optInt("timeout_s", 0),
+            p.optLong("mem_mb", 0L), onlyText(p), p.optInt("timeout_s", 0),
             p.optInt("max_attempts", Sched.DEFAULT_ATTEMPTS).coerceIn(1, 20), 0L, 0L, null, 0
         )
+    }
+
+    /** "only" may be one worker name, "a,b" or a JSON list of names. */
+    private fun onlyText(o: JSONObject): String {
+        val v = o.opt("only")
+        if (v is JSONArray) {
+            val names = ArrayList<String>()
+            for (i in 0 until v.length()) names.add(v.optString(i))
+            return names.joinToString(",")
+        }
+        return o.optString("only", "")
     }
 
     private fun itemText(v: Any?): String =
@@ -413,6 +424,8 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
             if (!skip.contains(k)) params.put(k, req.get(k))
         }
         if (isJs && !params.has("timeout_s")) params.put("timeout_s", 300)
+        val onlyNames = onlyText(req)
+        if (onlyNames.isNotEmpty()) params.put("only", onlyNames) else params.remove("only")
 
         var a = 0L
         var b = 0L
@@ -526,7 +539,8 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
     private fun insertChunkTask(job: JobRec, lo: Long, hi: Long, status: String, worker: String?): String {
         val payload = chunkPayload(job, lo, hi, null)
         return insertTask(
-            job.id, job.type, payload, status, job.priority, (hi - lo).toDouble(), job.needs, 0L, "",
+            job.id, job.type, payload, status, job.priority, (hi - lo).toDouble(), job.needs, 0L,
+            job.params.optString("only", ""),
             job.params.optInt("timeout_s", 0), Sched.DEFAULT_ATTEMPTS, lo, hi, worker, 0
         )
     }
@@ -544,7 +558,7 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
     }
 
     private fun eligible(t: TaskRec, w: WorkerInfo, alive: List<WRow>): Boolean {
-        if (t.only.isNotEmpty() && t.only != w.name) return false
+        if (t.only.isNotEmpty() && !t.only.split(",").map { it.trim() }.contains(w.name)) return false
         if (t.memMb > 0 && t.memMb > w.ramFreeMb) return false
         if (!hasCaps(t.needs, w)) return false
         if (t.avoid.isNotEmpty()) {
@@ -664,6 +678,8 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
         }
         for (job in jobs) {
             if (!hasCaps(job.needs, w)) continue
+            val onlyJob = job.params.optString("only", "")
+            if (onlyJob.isNotEmpty() && !onlyJob.split(",").map { it.trim() }.contains(w.name)) continue
             val remaining = job.b - job.next
             if (remaining <= 0L) continue
             val rate = loadRate(w.name, job.type)
@@ -706,7 +722,8 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx, "cloud.db", null, 2) {
             if (hi <= lo) continue
             db.execSQL("update jobs set next=? where id=?", arrayOf<Any>(hi, job.id))
             val id = insertTask(
-                job.id, job.type, payload, "running", job.priority, (hi - lo).toDouble(), job.needs, 0L, "",
+                job.id, job.type, payload, "running", job.priority, (hi - lo).toDouble(), job.needs, 0L,
+                onlyJob,
                 job.params.optInt("timeout_s", 0), Sched.DEFAULT_ATTEMPTS, lo, hi, w.name, 1
             )
             val cur = now()
